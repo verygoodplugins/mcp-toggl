@@ -9,6 +9,7 @@ import {
 import { config } from 'dotenv';
 import { TogglAPI, TimelineNotEnabledError, TogglAPIError } from './toggl-api.js';
 import { buildTimelineResponse } from './timeline.js';
+import { parseCreateArgs, parseDeleteArgs, parseUpdateArgs } from './time-entry-args.js';
 import { CacheManager } from './cache-manager.js';
 import { WorkspaceResolutionError, parseWorkspaceId, resolveWorkspaceId } from './workspace.js';
 import {
@@ -313,6 +314,80 @@ const tools: Tool[] = [
       type: 'object',
       properties: {},
       required: [],
+    },
+  },
+
+  {
+    name: 'toggl_create_time_entry',
+    description:
+      'Create a finished time entry with a start time and duration (for logging past work). Use toggl_start_timer for a running timer.',
+    annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        start: {
+          type: 'string',
+          description: 'Start as ISO 8601 date-time with offset, e.g. 2026-11-30T09:00:00+01:00',
+        },
+        duration: { type: 'number', minimum: 1, description: 'Duration in seconds (positive)' },
+        workspace_id: {
+          type: 'number',
+          description:
+            'Workspace ID. If omitted, uses TOGGL_DEFAULT_WORKSPACE_ID or the only available workspace; required when multiple workspaces exist.',
+        },
+        description: { type: 'string', description: 'Description of the time entry' },
+        project_id: { type: 'number', description: 'Project ID (optional)' },
+        task_id: { type: 'number', description: 'Task ID (optional)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags for the entry' },
+        billable: { type: 'boolean', description: 'Billable flag (optional)' },
+      },
+      required: ['start', 'duration'],
+    },
+  },
+  {
+    name: 'toggl_update_time_entry',
+    description: 'Change fields of an existing time entry; omitted fields stay as they are.',
+    annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        time_entry_id: { type: 'number', description: 'ID of the time entry to change' },
+        start: { type: 'string', description: 'New start, ISO 8601 date-time with offset' },
+        duration: { type: 'number', minimum: 1, description: 'New duration in seconds' },
+        workspace_id: {
+          type: 'number',
+          description:
+            'Workspace ID. If omitted, uses TOGGL_DEFAULT_WORKSPACE_ID or the only available workspace; required when multiple workspaces exist.',
+        },
+        description: { type: 'string', description: 'Description of the time entry' },
+        project_id: { type: 'number', description: 'Project ID (optional)' },
+        task_id: { type: 'number', description: 'Task ID (optional)' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Tags for the entry' },
+        billable: { type: 'boolean', description: 'Billable flag (optional)' },
+      },
+      required: ['time_entry_id'],
+    },
+  },
+  {
+    name: 'toggl_delete_time_entry',
+    description: 'Delete a time entry.',
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        time_entry_id: { type: 'number', description: 'ID of the time entry to delete' },
+        workspace_id: {
+          type: 'number',
+          description:
+            'Workspace ID. If omitted, uses TOGGL_DEFAULT_WORKSPACE_ID or the only available workspace; required when multiple workspaces exist.',
+        },
+      },
+      required: ['time_entry_id'],
     },
   },
 
@@ -772,6 +847,64 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                   message: 'Timer stopped',
                   entry: hydrated[0],
                 },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      case 'toggl_create_time_entry': {
+        const entry = parseCreateArgs(args);
+        const workspaceId = await resolveWorkspaceForTool(args, 'creating a time entry');
+        const created = await api.createTimeEntry(workspaceId, entry);
+        await ensureCache();
+        const hydrated = await cache.hydrateTimeEntries([created]);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                { success: true, message: 'Time entry created', entry: hydrated[0] },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      case 'toggl_update_time_entry': {
+        const { timeEntryId, updates } = parseUpdateArgs(args);
+        const workspaceId = await resolveWorkspaceForTool(args, 'updating a time entry');
+        const updated = await api.updateTimeEntry(workspaceId, timeEntryId, updates);
+        await ensureCache();
+        const hydrated = await cache.hydrateTimeEntries([updated]);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                { success: true, message: 'Time entry updated', entry: hydrated[0] },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      case 'toggl_delete_time_entry': {
+        const timeEntryId = parseDeleteArgs(args);
+        const workspaceId = await resolveWorkspaceForTool(args, 'deleting a time entry');
+        await api.deleteTimeEntry(workspaceId, timeEntryId);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                { success: true, message: 'Time entry deleted', time_entry_id: timeEntryId },
                 null,
                 2
               ),

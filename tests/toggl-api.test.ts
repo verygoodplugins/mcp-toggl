@@ -111,3 +111,22 @@ describe('list endpoint pagination', () => {
     expect(projects).toHaveLength(200);
   });
 });
+
+describe('toggl api empty success bodies', () => {
+  afterEach(() => {
+    fetchMock.mockReset();
+  });
+
+  it('treats a 200 with an empty body as success and does not retry (Toggl DELETE)', async () => {
+    const empty = response({ status: 200, text: '' });
+    // Like real fetch: json() on an empty body throws.
+    empty.json = vi.fn(async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    });
+    fetchMock.mockResolvedValue(empty);
+    const api = new TogglAPI('token');
+
+    await expect(api.deleteTimeEntry(1, 2)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

@@ -63,8 +63,7 @@ describe.skipIf(!existsSync(entryPoint))('stdio smoke checks', () => {
       const tools = await client.listTools();
       const timelineTool = tools.tools.find((tool) => tool.name === 'toggl_get_timeline');
       const properties = timelineTool?.inputSchema.properties as
-        | Record<string, Record<string, unknown>>
-        | undefined;
+        Record<string, Record<string, unknown>> | undefined;
 
       expect(properties?.limit).toMatchObject({
         minimum: 1,
@@ -89,6 +88,35 @@ describe.skipIf(!existsSync(entryPoint))('stdio smoke checks', () => {
       expect(serialized).not.toContain('/Users/');
       expect(serialized).not.toContain('dist/index.js');
       expect(serialized).not.toContain('at ');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('lists the time entry write tools and rejects bad input before calling Toggl', async () => {
+    const client = new Client({ name: 'mcp-toggl-test', version: '1.0.0' });
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [entryPoint],
+      env: { ...process.env, TOGGL_API_KEY: 'dummy-token', TOGGL_API_TOKEN: '', TOGGL_TOKEN: '' },
+    });
+    await client.connect(transport);
+    try {
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'toggl_create_time_entry',
+          'toggl_update_time_entry',
+          'toggl_delete_time_entry',
+        ])
+      );
+      const result = await client.callTool({
+        name: 'toggl_create_time_entry',
+        arguments: { start: 'yesterday', duration: 60, workspace_id: 1 },
+      });
+      const payload = JSON.parse(result.content?.[0]?.text ?? '{}') as Record<string, unknown>;
+      expect(payload.error).toBe(true);
+      expect(payload.message).toContain('start must be an ISO 8601 date-time');
     } finally {
       await client.close();
     }

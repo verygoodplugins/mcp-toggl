@@ -130,6 +130,9 @@ mcp-toggl --help
 | `toggl_get_current_entry` | Returns the running timer, elapsed seconds, and hydrated project/workspace context. |
 | `toggl_start_timer` | Starts a timer with description, optional project/task, and tags. |
 | `toggl_stop_timer` | Stops the currently running timer. |
+| `toggl_create_time_entry` | Creates a finished entry from a start time and duration in seconds, with optional description, project/task, tags and billable flag. |
+| `toggl_update_time_entry` | Changes the given fields of an existing entry (description, start, duration, project/task, tags, billable). |
+| `toggl_delete_time_entry` | Deletes a time entry. |
 
 ### Lookups
 

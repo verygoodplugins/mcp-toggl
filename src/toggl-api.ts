@@ -127,8 +127,8 @@ export class TogglAPI {
           throw err;
         }
 
-        // Handle 204 No Content
-        if (response.status === 204) {
+        // 204, and Toggl's DELETE (200 with an empty body), carry no JSON.
+        if (response.status === 204 || method === 'DELETE') {
           return {} as T;
         }
 
